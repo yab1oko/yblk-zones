@@ -42,23 +42,6 @@ public final class ClientZones {
                 }
             }
         }
-        if (best != null) {
-            return best;
-        }
-        // Fallback: outline uses AABB; broken polygons still selectable/deletable
-        bestPriority = Integer.MIN_VALUE;
-        bestVolume = Integer.MAX_VALUE;
-        for (Zone zone : zones) {
-            if (zone.containsAabb(x, y, z)) {
-                int pri = zone.getPriority();
-                int vol = zone.sizeX() * zone.sizeY() * zone.sizeZ();
-                if (best == null || pri > bestPriority || (pri == bestPriority && vol < bestVolume)) {
-                    bestPriority = pri;
-                    bestVolume = vol;
-                    best = zone;
-                }
-            }
-        }
         return best;
     }
 

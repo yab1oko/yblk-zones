@@ -62,7 +62,7 @@ public final class ZoneTemplates {
     }
 
     private static void writeDefaults() throws IOException {
-        // Always rewrite built-in presets so hatch-only / rename updates ship to existing configs.
+        // Seed missing examples without overwriting map authors’ edits.
         writeDefault("claim_plot.json", "Claim plot",
                 List.of("VISIBLE", "DISPLAY", "CLAIM"),
                 Map.of("outline", "HATCH", "outlineProximity", "ALWAYS", "hatchHeight", 2.5));
@@ -79,16 +79,13 @@ public final class ZoneTemplates {
         writeDefault("loot_cache.json", "Loot cache",
                 List.of("VISIBLE", "DISPLAY", "CLAIM"),
                 Map.of("outline", "HATCH", "harvestLevel", 4, "enterTitle", "Loot cache", "hatchHeight", 2.0));
-        // Remove obsolete PvP arena preset if present
-        try {
-            Files.deleteIfExists(dir.resolve("arena.json"));
-        } catch (IOException ignored) {
-        }
+
     }
 
     private static void writeDefault(String file, String name, List<String> flags, Map<String, Object> settings)
             throws IOException {
         Path path = dir.resolve(file);
+        if (Files.exists(path)) return;
         JsonObject sample = new JsonObject();
         sample.addProperty("name", name);
         JsonArray flagArr = new JsonArray();

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0 — Minecraft 1.20.1 Forge
+
+- Fixed gaps at corners and uneven terrain. The moving boundary pattern now lines up around the entire zone.
+- Buying and managing irregular plots now checks the actual polygon, including cutouts.
+- Repeated payment items are counted together before a transaction. Offline sellers receive pending payments on login, even after a world reload.
+- Existing templates and custom arena presets are preserved on startup.
+
+### Also included since CurseForge 1.0.0
+
+- The wand editor has grouped settings, scrollable flags, keyboard shortcuts and a deletion confirmation.
+- Added guest permissions for claims, ground-following outlines and JSON import and export for zones.
+
 ## 1.1.0 — Minecraft 1.20.1 Forge
 
 Everything since 1.0.0.

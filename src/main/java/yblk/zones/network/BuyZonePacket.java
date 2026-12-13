@@ -60,8 +60,7 @@ public record BuyZonePacket(UUID zoneId) {
     }
 
     private static boolean nearZone(ServerPlayer player, Zone zone) {
-        if (zone.contains(player.getX(), player.getY() + 0.1, player.getZ())
-                || zone.containsAabb(player.getX(), player.getY() + 0.1, player.getZ())) {
+        if (zone.contains(player.getX(), player.getY() + 0.1, player.getZ())) {
             return true;
         }
         var hit = player.pick(6.0, 0.0F, false);
@@ -70,7 +69,7 @@ public record BuyZonePacket(UUID zoneId) {
             double x = p.getX() + 0.5;
             double y = p.getY() + 0.5;
             double z = p.getZ() + 0.5;
-            return zone.contains(x, y, z) || zone.containsAabb(x, y, z);
+            return zone.contains(x, y, z);
         }
         return false;
     }

@@ -265,20 +265,8 @@ public final class ZoneManager {
         }
         ZoneScriptEngine.run(player.serverLevel(), zone, ZoneTrigger.BEFORE_BUY, player);
 
-        List<ItemStack> paid = new ArrayList<>();
-        if (!player.isCreative()) {
-            for (SaleCost cost : costs) {
-                Item item = itemOf(cost.itemId());
-                if (item == null || countOf(player.getInventory(), item) < cost.count()) {
-                    return "message.yblk_zones.cannot_afford";
-                }
-            }
-            for (SaleCost cost : costs) {
-                Item item = itemOf(cost.itemId());
-                consume(player.getInventory(), item, cost.count());
-                paid.add(new ItemStack(item, cost.count()));
-            }
-        }
+        List<ItemStack> paid = collectPayment(player, costs);
+        if (paid == null) return "message.yblk_zones.cannot_afford";
 
         UUID previousOwner = zone.getOwner();
         if (zone.getPaymentDestination() == PaymentDestination.SELLER && previousOwner != null && !paid.isEmpty()) {
@@ -370,22 +358,10 @@ public final class ZoneManager {
         if (costs.isEmpty()) {
             return "message.yblk_zones.no_lease";
         }
-        if (!player.isCreative()) {
-            for (SaleCost cost : costs) {
-                Item item = itemOf(cost.itemId());
-                if (item == null || countOf(player.getInventory(), item) < cost.count()) {
-                    return "message.yblk_zones.cannot_afford";
-                }
-            }
-            List<ItemStack> paid = new ArrayList<>();
-            for (SaleCost cost : costs) {
-                Item item = itemOf(cost.itemId());
-                consume(player.getInventory(), item, cost.count());
-                paid.add(new ItemStack(item, cost.count()));
-            }
-            if (zone.getPaymentDestination() == PaymentDestination.SELLER && zone.getLandlord() != null) {
-                deliverTo(player.serverLevel(), zone.getLandlord(), paid);
-            }
+        List<ItemStack> paid = collectPayment(player, costs);
+        if (paid == null) return "message.yblk_zones.cannot_afford";
+        if (!paid.isEmpty() && zone.getPaymentDestination() == PaymentDestination.SELLER && zone.getLandlord() != null) {
+            deliverTo(player.serverLevel(), zone.getLandlord(), paid);
         }
         long period = zone.getLeasePeriodTicks() > 0 ? zone.getLeasePeriodTicks() : ZonesConfig.defaultLeasePeriodTicks;
         long now = player.serverLevel().getGameTime();
@@ -638,17 +614,45 @@ public final class ZoneManager {
         }
     }
 
-    private static void deliverTo(ServerLevel level, UUID recipient, List<ItemStack> stacks) {
-        ServerPlayer online = level.getServer().getPlayerList().getPlayer(recipient);
-        for (ItemStack stack : stacks) {
-            ItemStack copy = stack.copy();
-            if (online != null) {
-                if (!online.getInventory().add(copy)) {
-                    online.drop(copy, false);
+    /** Validate the entire invoice before touching any slots, including repeated item IDs. */
+    private static List<ItemStack> collectPayment(ServerPlayer player, List<SaleCost> costs) {
+        if (player.isCreative()) return List.of();
+        Inventory inventory = player.getInventory();
+        var totals = new java.util.LinkedHashMap<Item, Integer>();
+        for (SaleCost cost : costs) {
+            Item item = itemOf(cost.itemId());
+            if (item == null || cost.count() <= 0) return null;
+            long total = (long) totals.getOrDefault(item, 0) + cost.count();
+            if (total > countOf(inventory, item)) return null;
+            totals.put(item, (int) total);
+        }
+        List<ItemStack> paid = new ArrayList<>();
+        totals.forEach((item, count) -> {
+            int left = count;
+            for (int i = 0; i < inventory.getContainerSize() && left > 0; i++) {
+                ItemStack stack = inventory.getItem(i);
+                while (left > 0 && !stack.isEmpty() && stack.is(item)) {
+                    ItemStack part = stack.split(Math.min(left, stack.getMaxStackSize()));
+                    left -= part.getCount();
+                    paid.add(part);
                 }
-            } else {
-                // void leftover when seller offline — items already consumed from buyer
             }
+        });
+        inventory.setChanged();
+        return paid;
+    }
+
+    private static void deliverTo(ServerLevel level, UUID recipient, List<ItemStack> stacks) {
+        data(level.getServer().overworld()).deposit(recipient, stacks);
+        ServerPlayer online = level.getServer().getPlayerList().getPlayer(recipient);
+        if (online != null) claimPayments(online);
+    }
+
+    public static void claimPayments(ServerPlayer player) {
+        ZoneSavedData ledger = data(player.serverLevel().getServer().overworld());
+        for (ItemStack stack : ledger.withdraw(player.getUUID())) {
+            player.getInventory().add(stack);
+            if (!stack.isEmpty()) player.drop(stack, false);
         }
     }
 

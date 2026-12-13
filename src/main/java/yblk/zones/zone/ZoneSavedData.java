@@ -6,6 +6,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.ArrayList;
@@ -18,6 +19,21 @@ import java.util.UUID;
 
 public class ZoneSavedData extends SavedData {
     private static final String DATA_NAME = "yblk_zones";
+
+    // Settlements for every dimension are kept in the overworld.
+    private final Map<UUID, List<ItemStack>> payments = new LinkedHashMap<>();
+
+    void deposit(UUID recipient, List<ItemStack> stacks) {
+        payments.computeIfAbsent(recipient, key -> new ArrayList<>()).addAll(stacks);
+        setDirty();
+    }
+
+    List<ItemStack> withdraw(UUID recipient) {
+        List<ItemStack> result = payments.remove(recipient);
+        if (result == null) return List.of();
+        setDirty();
+        return result;
+    }
 
     private final Map<UUID, Zone> zones = new LinkedHashMap<>();
     /** Chunk key → zones whose bounding box touches that chunk. */
@@ -98,22 +114,6 @@ public class ZoneSavedData extends SavedData {
                 }
             }
         }
-        if (best != null) {
-            return best;
-        }
-        bestPriority = Integer.MIN_VALUE;
-        bestVolume = Integer.MAX_VALUE;
-        for (Zone zone : candidates) {
-            if (zone.containsAabb(x, y, z)) {
-                int pri = zonePriority(zone);
-                int vol = zone.sizeX() * zone.sizeY() * zone.sizeZ();
-                if (best == null || pri > bestPriority || (pri == bestPriority && vol < bestVolume)) {
-                    bestPriority = pri;
-                    bestVolume = vol;
-                    best = zone;
-                }
-            }
-        }
         return best;
     }
 
@@ -124,6 +124,15 @@ public class ZoneSavedData extends SavedData {
             list.add(zone.save());
         }
         tag.put("Zones", list);
+        ListTag pending = new ListTag();
+        payments.forEach((recipient, stacks) -> {
+            for (ItemStack stack : stacks) {
+                CompoundTag entry = stack.save(new CompoundTag());
+                entry.putUUID("Recipient", recipient);
+                pending.add(entry);
+            }
+        });
+        tag.put("Payments", pending);
         return tag;
     }
 
@@ -133,6 +142,14 @@ public class ZoneSavedData extends SavedData {
         for (int i = 0; i < list.size(); i++) {
             Zone zone = Zone.load(list.getCompound(i));
             data.zones.put(zone.getId(), zone);
+        }
+        ListTag pending = tag.getList("Payments", Tag.TAG_COMPOUND);
+        for (int i = 0; i < pending.size(); i++) {
+            CompoundTag entry = pending.getCompound(i);
+            ItemStack stack = ItemStack.of(entry);
+            if (entry.hasUUID("Recipient") && !stack.isEmpty()) {
+                data.payments.computeIfAbsent(entry.getUUID("Recipient"), key -> new ArrayList<>()).add(stack);
+            }
         }
         data.rebuildIndex();
         return data;

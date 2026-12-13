@@ -85,6 +85,7 @@ public final class ZoneEvents {
     @SubscribeEvent
     public static void onLogin(PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            ZoneManager.claimPayments(player);
             ZoneManager.syncTo(player);
         }
     }

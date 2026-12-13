@@ -49,7 +49,7 @@ public final class ZoneRenderer {
     private static double outlineCx;
     private static double outlineCz;
     /** Beam sits on the block top. 0.12 left a visible gap. */
-    private static final double SURFACE_LIFT = 0.0D;
+    private static final double SURFACE_LIFT = 0.012D;
     /** Soft band (blocks) at proximity radius for outline alpha. */
     private static final float PROX_SOFT = 0.3F;
 
@@ -98,7 +98,7 @@ public final class ZoneRenderer {
         RenderSystem.enablePolygonOffset();
         RenderSystem.polygonOffset(-3.0F, -3.0F);
 
-        float scroll = (mc.level.getGameTime() + event.getPartialTick()) * 0.012F;
+        float scroll = (mc.level.getGameTime() % 5000L + event.getPartialTick()) * 0.012F;
         boolean wand = ClientWand.holdingWand();
 
         if (ZoneSelection.hasPreview()) {
@@ -306,14 +306,20 @@ public final class ZoneRenderer {
         Tesselator tess = Tesselator.getInstance();
         BufferBuilder buf = tess.getBuilder();
         buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        float uOff = scroll;
-        float vOff = scroll * 0.55F;
-        double height = y1 - y0;
+        // A whole number of repeats around the loop makes the closing seam continuous.
         int n = verts.size();
+        double perimeter = 0;
         for (int e = 0; e < n; e++) {
-            var a = verts.get(e);
-            var c = verts.get((e + 1) % n);
-            hatchColumns(buf, mat, player, a.x, a.z, c.x, c.z, height, r, g, b, uOff, vOff, prox, radius);
+            Vec3 a = verts.get(e), c = verts.get((e + 1) % n);
+            perimeter += Math.hypot(c.x - a.x, c.z - a.z);
+        }
+        double density = Math.max(1L, Math.round(perimeter * 0.55)) / Math.max(1e-6, perimeter);
+        double distance = 0;
+        for (int e = 0; e < n; e++) {
+            Vec3 a = verts.get(e), c = verts.get((e + 1) % n);
+            hatchColumns(buf, mat, player, a.x, a.z, c.x, c.z, y1 - y0, r, g, b,
+                    scroll + distance * density, scroll * 0.55F, density, prox, radius);
+            distance += Math.hypot(c.x - a.x, c.z - a.z);
         }
         tess.end();
     }
@@ -344,7 +350,7 @@ public final class ZoneRenderer {
     private static void hatchColumns(
             BufferBuilder buf, Matrix4f mat, Vec3 player,
             double ax, double az, double bx, double bz, double height,
-            float r, float g, float b, float uOff, float vOff,
+            float r, float g, float b, double uOff, float vOff, double density,
             ZoneSettings.OutlineProximity prox, float radius) {
         walkBlocks(ax, az, bx, bz, (x0, z0, x1, z1, base, prev) -> {
             double top = Math.min(base + height, outlineCeil);
@@ -358,7 +364,7 @@ public final class ZoneRenderer {
                 float a0 = (float) (0.48 * Math.pow(1.0 - u0, 1.85));
                 float a1 = (float) (0.48 * Math.pow(1.0 - u1, 1.85));
                 proximityHatchBand(buf, mat, player, x0, z0, x1, z1,
-                        base + h * u0, base + h * u1, r, g, b, a0, a1, uOff, vOff, prox, radius);
+                        base + h * u0, base + h * u1, r, g, b, a0, a1, uOff + Math.hypot(x0 - ax, z0 - az) * density, vOff, density, prox, radius);
             }
         });
     }
@@ -396,10 +402,10 @@ public final class ZoneRenderer {
             double ax, double az, double bx, double bz,
             double ya, double yb,
             float r, float g, float b, float a0, float a1,
-            float uOff, float vOff,
+            double uOff, float vOff, double density,
             ZoneSettings.OutlineProximity prox, float radius) {
         if (prox == ZoneSettings.OutlineProximity.ALWAYS) {
-            hatchBandEdge(buf, mat, ax, az, bx, bz, ya, yb, r, g, b, a0, a1, uOff, vOff);
+            hatchBandEdge(buf, mat, ax, az, bx, bz, ya, yb, r, g, b, a0, a1, uOff, vOff, density);
             return;
         }
         double dx = bx - ax;
@@ -414,7 +420,7 @@ public final class ZoneRenderer {
             double dist = horizDistToSegment(player.x, player.z, x0, z0, x1, z1);
             float mult = proximityAlpha(dist, prox, radius);
             if (mult > 0.001f) {
-                hatchBandEdge(buf, mat, x0, z0, x1, z1, ya, yb, r, g, b, a0 * mult, a1 * mult, uOff, vOff);
+                hatchBandEdge(buf, mat, x0, z0, x1, z1, ya, yb, r, g, b, a0 * mult, a1 * mult, uOff + len * t0 * density, vOff, density);
             }
         }
     }
@@ -435,16 +441,16 @@ public final class ZoneRenderer {
             double ax, double az, double bx, double bz,
             double ya, double yb,
             float r, float g, float b, float a0, float a1,
-            float uOff, float vOff) {
+            double uOff, float vOff, double density) {
         float len = (float) Math.hypot(bx - ax, bz - az);
         float ht = (float) Math.abs(yb - ya);
-        float u1 = len * 0.55F + uOff;
+        float u1 = (float) (uOff + len * density);
         float v0 = vOff + (float) (ya * 0.55);
         float v1 = v0 + ht * 0.55F;
-        tex(buf, mat, ax, ya, az, uOff, v0, r, g, b, a0);
+        tex(buf, mat, ax, ya, az, (float) uOff, v0, r, g, b, a0);
         tex(buf, mat, bx, ya, bz, u1, v0, r, g, b, a0);
         tex(buf, mat, bx, yb, bz, u1, v1, r, g, b, a1);
-        tex(buf, mat, ax, yb, az, uOff, v1, r, g, b, a1);
+        tex(buf, mat, ax, yb, az, (float) uOff, v1, r, g, b, a1);
     }
 
     /** Floor + top polygon + verticals from edge vertices. */
@@ -514,8 +520,8 @@ public final class ZoneRenderer {
         proximityLine(buf, mat, player, x1, cornerGround(x1, z1, y0, y1), z1, x1, y1, z1, r, g, b, 0.65f, prox, radius);
         proximityLine(buf, mat, player, x0, cornerGround(x0, z1, y0, y1), z1, x0, y1, z1, r, g, b, 0.65f, prox, radius);
         tess.end();
-        drawCornerCubes(mat, x0, y0, z0, x1, z1, r, g, b);
-        drawCornerCubes(mat, x0, y1, z0, x1, z1, r, g, b);
+        drawCornerCubes(mat, x0, y0, z0, x1, z1, r, g, b, true);
+        drawCornerCubes(mat, x0, y1, z0, x1, z1, r, g, b, false);
     }
 
     private static void highlightFace(
@@ -789,15 +795,15 @@ public final class ZoneRenderer {
             Matrix4f mat,
             double x0, double y, double z0,
             double x1, double z1,
-            float r, float g, float b) {
+            float r, float g, float b, boolean terrain) {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         Tesselator tess = Tesselator.getInstance();
         BufferBuilder buf = tess.getBuilder();
         buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        cube(buf, mat, x0, y, z0, r, g, b, CUBE);
-        cube(buf, mat, x1, y, z0, r, g, b, CUBE);
-        cube(buf, mat, x1, y, z1, r, g, b, CUBE);
-        cube(buf, mat, x0, y, z1, r, g, b, CUBE);
+        cube(buf, mat, x0, terrain ? cornerGround(x0, z0, y, outlineCeil) : y, z0, r, g, b, CUBE);
+        cube(buf, mat, x1, terrain ? cornerGround(x1, z0, y, outlineCeil) : y, z0, r, g, b, CUBE);
+        cube(buf, mat, x1, terrain ? cornerGround(x1, z1, y, outlineCeil) : y, z1, r, g, b, CUBE);
+        cube(buf, mat, x0, terrain ? cornerGround(x0, z1, y, outlineCeil) : y, z1, r, g, b, CUBE);
         tess.end();
     }
 
@@ -847,20 +853,8 @@ public final class ZoneRenderer {
             float r, float g, float b,
             float scroll,
             ZoneSettings.OutlineProximity prox, float radius, Vec3 player) {
-        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-        RenderSystem.setShaderTexture(0, HATCH);
-        Tesselator tess = Tesselator.getInstance();
-        BufferBuilder buf = tess.getBuilder();
-        buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-
-        float uOff = scroll;
-        float vOff = scroll * 0.55F;
-        double height = y1 - y0;
-        hatchColumns(buf, mat, player, x0, z0, x1, z0, height, r, g, b, uOff, vOff, prox, radius);
-        hatchColumns(buf, mat, player, x0, z1, x1, z1, height, r, g, b, uOff, vOff, prox, radius);
-        hatchColumns(buf, mat, player, x0, z0, x0, z1, height, r, g, b, uOff, vOff, prox, radius);
-        hatchColumns(buf, mat, player, x1, z0, x1, z1, height, r, g, b, uOff, vOff, prox, radius);
-        tess.end();
+        scrollingHatchPolygon(mat, List.of(new Vec3(x0, y0, z0), new Vec3(x1, y0, z0),
+                new Vec3(x1, y0, z1), new Vec3(x0, y0, z1)), y0, y1, r, g, b, scroll, prox, radius, player);
     }
 
     private static void hatchBand(
@@ -969,7 +963,11 @@ public final class ZoneRenderer {
         double qx = dy * pz - dz * py;
         double qy = dz * px - dx * pz;
         double qz = dx * py - dy * px;
+        // Extend the crossed ribbons into the joint so a turn cannot expose a gap.
         double s = 0.035;
+        double cap = Math.min(s, len * 0.5);
+        x0 -= dx * cap; y0 -= dy * cap; z0 -= dz * cap;
+        x1 += dx * cap; y1 += dy * cap; z1 += dz * cap;
         double ax = x0 + px * s, ay = y0 + py * s, az = z0 + pz * s;
         double bx = x0 - px * s, by = y0 - py * s, bz = z0 - pz * s;
         double cx = x0 + qx * s, cy = y0 + qy * s, cz = z0 + qz * s;
